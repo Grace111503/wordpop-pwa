@@ -1,0 +1,47 @@
+/* 全局样式：暖米色卡片风（对齐 WordPop 视觉基调） */
+:root {
+  --bg: #f2ede3;
+  --card: #fffdfa;
+  --ink: #201c15;
+  --ink-2: #6f675a;
+  --pill: #e8e1d3;
+  --accent: #26221b;
+  --radius: 22px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, 'PingFang SC', 'Helvetica Neue', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+#app {
+  max-width: 520px;
+  margin: 0 auto;
+  min-height: 100%;
+  padding: 20px 18px 110px;
+}
+
+.page-title {
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  margin: 24px 0 6px;
+}
+
+.page-sub { color: var(--ink-2); font-size: 15px; margin-bottom: 18px; }
+
+.section-title { font-size: 21px; font-weight: 700; margin: 26px 0 12px; }
+
+.card {
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 20px;
+  box-shadow: 0 1px 2px rgba(60, 50, 30, 0.05);
+}
+
+.hint { color: var(--ink-2); font-size: 14px; line-height: 1.7; }

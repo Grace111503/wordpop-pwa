@@ -1,0 +1,123 @@
+// 备份与恢复：全量导出 JSON（图片转 base64 内嵌），iOS 下载到「文件」App
+import { db } from '../db'
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve) => {
+    const r = new FileReader()
+    r.onload = () => resolve(r.result)
+    r.readAsDataURL(blob)
+  })
+}
+
+async function dataUrlToBlob(dataUrl) {
+  const res = await fetch(dataUrl)
+  return res.blob()
+}
+
+function download(filename, text) {
+  const blob = new Blob([text], { type: 'application/json' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = filename
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+}
+
+/** 导出：words（含图）+ reviews + logs，wordId 全部换成 term 便于换机恢复 */
+export async function exportAll() {
+  const [words, reviews, logs] = await Promise.all([
+    db.words.toArray(),
+    db.reviews.toArray(),
+    db.logs.toArray()
+  ])
+  const termOf = new Map(words.map((w) => [w.id, w.term]))
+
+  const payload = {
+    app: 'wordpop',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    words: await Promise.all(
+      words.map(async (w) => ({
+        term: w.term,
+        meaning: w.meaning,
+        example: w.example || '',
+        tags: w.tags || [],
+        learnedAt: w.learnedAt,
+        createdAt: w.createdAt,
+        image: w.imageBlob ? await blobToDataUrl(w.imageBlob) : null
+      }))
+    ),
+    reviews: reviews.map((r) => ({
+      term: termOf.get(r.wordId),
+      stage: r.stage,
+      nextDate: r.nextDate,
+      streakCorrect: r.streakCorrect || 0,
+      wrongCount: r.wrongCount || 0
+    })),
+    logs: logs.map((l) => ({
+      term: termOf.get(l.wordId),
+      date: l.date,
+      result: l.result,
+      isRetest: !!l.isRetest
+    }))
+  }
+
+  const day = new Date().toISOString().slice(0, 10)
+  download(`wordpop-备份-${day}.json`, JSON.stringify(payload))
+  return payload.words.length
+}
+
+/** 校验并解析备份文件 */
+export async function parseBackup(file) {
+  const text = await file.text()
+  const payload = JSON.parse(text)
+  if (payload?.app !== 'wordpop' || !Array.isArray(payload.words)) {
+    throw new Error('不是有效的 wordpop 备份文件')
+  }
+  return payload
+}
+
+/** 恢复：全量覆盖当前数据 */
+export async function importAll(payload) {
+  await db.transaction('rw', db.words, db.reviews, db.logs, async () => {
+    await Promise.all([db.words.clear(), db.reviews.clear(), db.logs.clear()])
+
+    const idByTerm = new Map()
+    for (const w of payload.words) {
+      const id = await db.words.add({
+        term: w.term,
+        meaning: w.meaning,
+        example: w.example || '',
+        tags: w.tags || [],
+        learnedAt: w.learnedAt,
+        createdAt: w.createdAt || Date.now(),
+        imageBlob: w.image ? await dataUrlToBlob(w.image) : null
+      })
+      idByTerm.set(w.term, id)
+    }
+
+    for (const r of payload.reviews || []) {
+      const wordId = idByTerm.get(r.term)
+      if (wordId == null) continue
+      await db.reviews.add({
+        wordId,
+        stage: r.stage,
+        nextDate: r.nextDate,
+        streakCorrect: r.streakCorrect || 0,
+        wrongCount: r.wrongCount || 0
+      })
+    }
+
+    for (const l of payload.logs || []) {
+      const wordId = idByTerm.get(l.term)
+      if (wordId == null) continue
+      await db.logs.add({
+        wordId,
+        date: l.date,
+        result: l.result,
+        isRetest: !!l.isRetest
+      })
+    }
+  })
+  return payload.words.length
+}
