@@ -17,8 +17,6 @@ export default defineConfig({
         description: '个人词汇录入与间隔复习',
         lang: 'zh-CN',
         display: 'standalone',
-        start_url: '/',
-        scope: '/',
         theme_color: '#F2EDE3',
         background_color: '#F2EDE3',
         icons: [
