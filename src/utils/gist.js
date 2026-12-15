@@ -40,9 +40,8 @@ export async function fetchGist(token, gistId) {
   if (!file) return null
   let text = file.content
   if (file.truncated || text == null) {
-    const res = await fetch(file.raw_url, {
-      headers: { Authorization: `Bearer ${token}` }
-    })
+    // 超 1MB 的文件走直链下载；注意不能带 Authorization（会触发 CORS 预检被拒）
+    const res = await fetch(file.raw_url)
     text = await res.text()
   }
   return JSON.parse(text)
