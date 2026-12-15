@@ -67,20 +67,27 @@ export async function buildPayload() {
 
 /** 全量覆盖写入本地数据库 */
 export async function applyPayload(payload) {
+  // 图片转换必须在事务外完成：事务里 await fetch/FileReader 会让 Dexie
+  // 事务提前提交（Transaction committed too early），导致写入失败
+  const preparedWords = []
+  for (const w of payload.words) {
+    preparedWords.push({
+      term: w.term,
+      meaning: w.meaning,
+      example: w.example || '',
+      tags: w.tags || [],
+      learnedAt: w.learnedAt,
+      createdAt: w.createdAt || Date.now(),
+      imageBlob: w.image ? await dataUrlToBlob(w.image) : null
+    })
+  }
+
   await db.transaction('rw', db.words, db.reviews, db.logs, async () => {
     await Promise.all([db.words.clear(), db.reviews.clear(), db.logs.clear()])
 
     const idByTerm = new Map()
-    for (const w of payload.words) {
-      const id = await db.words.add({
-        term: w.term,
-        meaning: w.meaning,
-        example: w.example || '',
-        tags: w.tags || [],
-        learnedAt: w.learnedAt,
-        createdAt: w.createdAt || Date.now(),
-        imageBlob: w.image ? await dataUrlToBlob(w.image) : null
-      })
+    for (const w of preparedWords) {
+      const id = await db.words.add(w)
       idByTerm.set(w.term, id)
     }
 
