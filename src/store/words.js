@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { db } from '../db'
 import { evictBlobUrl } from '../utils/image'
-import { useSyncStore } from './sync'
+import { useSyncStore, addTombstone } from './sync'
 
 /** 今天日期（本地时区），供 learnedAt 使用 */
 export function todayStr() {
@@ -46,9 +46,11 @@ export const useWordsStore = defineStore('words', {
     },
 
     async remove(id) {
+      const w = this.words.find((x) => x.id === id)
       evictBlobUrl(id)
       await db.words.delete(id)
       await db.reviews.delete(id)
+      if (w) addTombstone(w.term) // 墓碑：同步时不再复活已删的词
       await this.load()
       useSyncStore().markDirty()
     },

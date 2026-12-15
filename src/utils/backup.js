@@ -52,13 +52,15 @@ export async function buildPayload() {
       stage: r.stage,
       nextDate: r.nextDate,
       streakCorrect: r.streakCorrect || 0,
-      wrongCount: r.wrongCount || 0
+      wrongCount: r.wrongCount || 0,
+      updatedAt: r.updatedAt || 0
     })),
     logs: logs.map((l) => ({
       term: termOf.get(l.wordId),
       date: l.date,
       result: l.result,
-      isRetest: !!l.isRetest
+      isRetest: !!l.isRetest,
+      uid: l.uid || `${l.wordId}-${l.date}-${l.result}-${l.isRetest ? 1 : 0}`
     }))
   }
 }
@@ -90,7 +92,8 @@ export async function applyPayload(payload) {
         stage: r.stage,
         nextDate: r.nextDate,
         streakCorrect: r.streakCorrect || 0,
-        wrongCount: r.wrongCount || 0
+        wrongCount: r.wrongCount || 0,
+        updatedAt: r.updatedAt || 0
       })
     }
 
@@ -101,7 +104,8 @@ export async function applyPayload(payload) {
         wordId,
         date: l.date,
         result: l.result,
-        isRetest: !!l.isRetest
+        isRetest: !!l.isRetest,
+        uid: l.uid || `${l.term}-${l.date}-${l.result}-${l.isRetest ? 1 : 0}`
       })
     }
   })

@@ -122,7 +122,8 @@ export const useReviewStore = defineStore('review', {
         wordId: item.word.id,
         date: today,
         result: outcome,
-        isRetest
+        isRetest,
+        uid: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`
       })
 
       const rev = await db.reviews.get(item.word.id)
@@ -135,7 +136,8 @@ export const useReviewStore = defineStore('review', {
             stage: 1,
             nextDate: addDays(today, 1),
             streakCorrect: 1,
-            wrongCount: 0
+            wrongCount: 0,
+            updatedAt: Date.now()
           })
           this.stats.learned++
         } else if (isRetest) {
@@ -143,14 +145,16 @@ export const useReviewStore = defineStore('review', {
           await db.reviews.update(item.word.id, {
             stage: 1,
             nextDate: addDays(today, 1),
-            streakCorrect: 0
+            streakCorrect: 0,
+            updatedAt: Date.now()
           })
         } else {
           const stage = Math.min(rev.stage + 1, INTERVALS.length)
           await db.reviews.update(item.word.id, {
             stage,
             nextDate: addDays(today, INTERVALS[stage - 1]),
-            streakCorrect: (rev.streakCorrect || 0) + 1
+            streakCorrect: (rev.streakCorrect || 0) + 1,
+            updatedAt: Date.now()
           })
         }
         this.stats.correct++
@@ -161,7 +165,8 @@ export const useReviewStore = defineStore('review', {
             stage: 1,
             nextDate: addDays(today, 1),
             streakCorrect: 0,
-            wrongCount: (rev.wrongCount || 0) + 1
+            wrongCount: (rev.wrongCount || 0) + 1,
+            updatedAt: Date.now()
           })
         }
         if (outcome === 'hinted') this.stats.hinted++

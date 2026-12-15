@@ -1,6 +1,7 @@
-// 云同步：Gist 全量快照 + 时间戳后写覆盖；网络不可用时静默跳过
+// 云同步：Gist 快照 + 按单词合并（并集），不再有覆盖式冲突；网络不可用时静默跳过
 import { defineStore } from 'pinia'
 import { buildPayload, applyPayload } from '../utils/backup'
+import { mergePayload } from '../utils/merge'
 import { createGist, fetchGist, updateGist } from '../utils/gist'
 
 const K = {
@@ -8,10 +9,26 @@ const K = {
   gistId: 'sync.gistId',
   localUpdatedAt: 'sync.localUpdatedAt',
   lastRemote: 'sync.lastRemoteUpdatedAt',
-  lastSyncAt: 'sync.lastSyncAt'
+  lastSyncAt: 'sync.lastSyncAt',
+  deleted: 'sync.deleted'
 }
 
 let debounceTimer = null
+
+/** 删除墓碑：记录删掉的词，防止同步把已删的词带回来 */
+export function getTombstones() {
+  try {
+    return JSON.parse(localStorage.getItem(K.deleted) || '[]')
+  } catch {
+    return []
+  }
+}
+
+export function addTombstone(term) {
+  const list = getTombstones().filter((t) => t.term !== term)
+  list.push({ term, deletedAt: Date.now() })
+  localStorage.setItem(K.deleted, JSON.stringify(list.slice(-300)))
+}
 
 export const useSyncStore = defineStore('sync', {
   state: () => ({
@@ -26,13 +43,14 @@ export const useSyncStore = defineStore('sync', {
   },
 
   actions: {
-    /** 启用同步：gistId 为空则创建新 Gist，否则绑定已有 Gist */
+    /** 启用同步：gistId 为空则创建新 Gist，否则绑定已有 Gist（第二台设备必须填） */
     async setup(token, gistId = '') {
       if (gistId) {
         await fetchGist(token, gistId) // 验证令牌与编号有效
         this.gistId = gistId
       } else {
         const payload = await buildPayload()
+        payload.deleted = getTombstones()
         payload.updatedAt = Date.now()
         this.gistId = await createGist(token, payload)
         localStorage.setItem(K.localUpdatedAt, String(payload.updatedAt))
@@ -71,16 +89,13 @@ export const useSyncStore = defineStore('sync', {
     },
 
     /**
-     * 同步一次。silent=true 时网络失败不抛错
-     * 规则：云端与本地只有单方改动 → 直接同步；双方都改 → 弹窗选择保留哪边
+     * 同步一次：本地与云端按单词合并（并集），同名单词新的覆盖旧的。
+     * 任何方向的新数据都不会丢，不再弹冲突框。
      */
     async syncNow(silent = false) {
       if (!this.enabled) throw new Error('未配置同步')
       this.busy = true
       try {
-        const localUpdatedAt = Number(localStorage.getItem(K.localUpdatedAt)) || 0
-        const lastRemote = Number(localStorage.getItem(K.lastRemote)) || 0
-
         let remote = null
         try {
           remote = await fetchGist(this.token, this.gistId)
@@ -89,46 +104,38 @@ export const useSyncStore = defineStore('sync', {
           throw e
         }
 
-        const payload = await buildPayload()
+        const local = await buildPayload()
+        local.deleted = getTombstones()
+        const localUpdatedAt = Number(localStorage.getItem(K.localUpdatedAt)) || 0
+        const lastRemote = Number(localStorage.getItem(K.lastRemote)) || 0
+        const remoteUpdatedAt = Number(remote?.updatedAt) || 0
 
-        if (!remote) {
-          // 云端空 → 上传本地
-          payload.updatedAt = localUpdatedAt
-          await updateGist(this.token, this.gistId, payload)
-          localStorage.setItem(K.lastRemote, String(localUpdatedAt))
+        const remoteChanged = !remote || remoteUpdatedAt !== lastRemote
+        const localChanged = localUpdatedAt !== lastRemote
+
+        if (remote && !remoteChanged && !localChanged) {
+          // 双方都无变化
+        } else if (remote && !remoteChanged) {
+          // 只有本地变 → 上传
+          local.updatedAt = localUpdatedAt || Date.now()
+          await updateGist(this.token, this.gistId, local)
+          localStorage.setItem(K.lastRemote, String(local.updatedAt))
+        } else if (remote && !localChanged) {
+          // 只有云端变 → 拉取
+          await applyPayload(remote)
+          const t = remoteUpdatedAt || Date.now()
+          localStorage.setItem(K.localUpdatedAt, String(t))
+          localStorage.setItem(K.lastRemote, String(t))
+          await this.reloadStores()
         } else {
-          const remoteUpdatedAt = Number(remote.updatedAt) || 0
-          const localChanged = localUpdatedAt > lastRemote
-          const remoteChanged = remoteUpdatedAt > lastRemote
-
-          if (remoteChanged && localChanged) {
-            // 冲突：双方都有新改动
-            const useRemote = confirm(
-              '云端和本地都有新改动。\n确定 = 用云端覆盖本地（本机未同步的改动丢失）\n取消 = 用本地覆盖云端'
-            )
-            if (useRemote) {
-              await applyPayload(remote)
-              localStorage.setItem(K.localUpdatedAt, String(remoteUpdatedAt))
-              localStorage.setItem(K.lastRemote, String(remoteUpdatedAt))
-              await this.reloadStores()
-            } else {
-              payload.updatedAt = localUpdatedAt
-              await updateGist(this.token, this.gistId, payload)
-              localStorage.setItem(K.lastRemote, String(localUpdatedAt))
-            }
-          } else if (remoteChanged) {
-            // 只有云端变了 → 拉取
-            await applyPayload(remote)
-            localStorage.setItem(K.localUpdatedAt, String(remoteUpdatedAt))
-            localStorage.setItem(K.lastRemote, String(remoteUpdatedAt))
-            await this.reloadStores()
-          } else if (localChanged) {
-            // 只有本地变了 → 上传
-            payload.updatedAt = localUpdatedAt
-            await updateGist(this.token, this.gistId, payload)
-            localStorage.setItem(K.lastRemote, String(localUpdatedAt))
-          }
-          // else: 无变化
+          // 双方都变（或全新绑定）→ 合并后写两端
+          const merged = mergePayload(local, remote || { words: [], reviews: [], logs: [] })
+          merged.updatedAt = Date.now()
+          await applyPayload(merged)
+          await updateGist(this.token, this.gistId, merged)
+          localStorage.setItem(K.localUpdatedAt, String(merged.updatedAt))
+          localStorage.setItem(K.lastRemote, String(merged.updatedAt))
+          await this.reloadStores()
         }
 
         this.lastSyncAt = Date.now()
