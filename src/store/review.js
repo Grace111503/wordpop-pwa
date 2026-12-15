@@ -2,6 +2,7 @@
 import { defineStore } from 'pinia'
 import { db } from '../db'
 import { useWordsStore, todayStr } from './words'
+import { useSyncStore } from './sync'
 
 /** 间隔表（天）：首次答对收入图鉴次日首复习，之后每次无提示答对升一档 */
 export const INTERVALS = [1, 3, 7, 14, 30, 60, 120, 180]
@@ -180,6 +181,7 @@ export const useReviewStore = defineStore('review', {
 
       this.flipped = false
       this.idx++
+      useSyncStore().markDirty()
       if (this.idx >= this.queue.length) this.finish()
     },
 

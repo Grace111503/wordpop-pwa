@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { db } from '../db'
 import { evictBlobUrl } from '../utils/image'
+import { useSyncStore } from './sync'
 
 /** 今天日期（本地时区），供 learnedAt 使用 */
 export function todayStr() {
@@ -41,6 +42,7 @@ export const useWordsStore = defineStore('words', {
       }
       await this.load()
       this.closeForm()
+      useSyncStore().markDirty()
     },
 
     async remove(id) {
@@ -48,6 +50,7 @@ export const useWordsStore = defineStore('words', {
       await db.words.delete(id)
       await db.reviews.delete(id)
       await this.load()
+      useSyncStore().markDirty()
     },
 
     openForm(word = null) {

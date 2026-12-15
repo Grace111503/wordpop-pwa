@@ -68,6 +68,46 @@
       </div>
     </div>
 
+    <h2 class="section-title">同步</h2>
+    <div class="card">
+      <!-- 未配置：填令牌启用 -->
+      <template v-if="!sync.enabled">
+        <p class="hint">
+          通过 GitHub 私有 Gist 在手机/电脑间自动同步。<br />
+          令牌在 github.com/settings/tokens/new 创建（经典令牌，只勾选 gist 权限即可）。
+        </p>
+        <input
+          v-model.trim="tokenInput"
+          class="sync-input"
+          type="password"
+          placeholder="GitHub 令牌（gist 权限）"
+          autocomplete="off"
+        />
+        <input
+          v-model.trim="gistInput"
+          class="sync-input"
+          placeholder="已有 Gist 编号（可选，留空自动创建）"
+          autocomplete="off"
+        />
+        <button class="data-btn wide-btn" :disabled="!tokenInput || sync.busy" @click="onSetup">
+          启用同步
+        </button>
+      </template>
+
+      <!-- 已配置：状态与操作 -->
+      <template v-else>
+        <p class="hint">
+          已启用 · {{ sync.busy ? '同步中…' : `上次同步 ${lastSyncText}` }}<br />
+          Gist：{{ sync.gistId }}
+        </p>
+        <div class="btn-row">
+          <button class="data-btn" :disabled="sync.busy" @click="onSyncNow">立即同步</button>
+          <button class="data-btn" @click="onDisconnect">断开同步</button>
+        </div>
+      </template>
+      <p v-if="syncMsg" class="hint" style="margin-top: 10px">{{ syncMsg }}</p>
+    </div>
+
     <h2 class="section-title">数据</h2>
     <div class="card">
       <p class="hint">备份文件存到「文件」App；换机、清理浏览器数据前先导出。</p>
@@ -96,6 +136,20 @@
 import { computed, onMounted, ref } from 'vue'
 import { loadStats, mastery, accuracy, upcoming } from '../utils/stats'
 import { exportAll, parseBackup, importAll } from '../utils/backup'
+import { useSyncStore } from '../store/sync'
+
+const sync = useSyncStore()
+const tokenInput = ref('')
+const gistInput = ref('')
+const syncMsg = ref('')
+
+const lastSyncText = computed(() =>
+  sync.lastSyncAt
+    ? new Date(sync.lastSyncAt).toLocaleString('zh-CN', {
+        month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'
+      })
+    : '尚未同步'
+)
 
 const masteryRows = ref([])
 const accuracyRows = ref({ buckets: [], all: { total: 0, ok: 0 } })
@@ -122,6 +176,34 @@ onMounted(async () => {
   accuracyRows.value = accuracy(words, logs)
   plan.value = upcoming(reviews)
 })
+
+async function onSetup() {
+  syncMsg.value = ''
+  try {
+    await sync.setup(tokenInput.value, gistInput.value)
+    tokenInput.value = ''
+    gistInput.value = ''
+    syncMsg.value = '同步已启用'
+  } catch (err) {
+    syncMsg.value = `启用失败：${err.message}`
+  }
+}
+
+async function onSyncNow() {
+  syncMsg.value = ''
+  try {
+    await sync.syncNow()
+    syncMsg.value = `同步完成（${new Date().toLocaleTimeString('zh-CN')}）`
+  } catch (err) {
+    syncMsg.value = `同步失败：${err.message}（网络不通时开代理重试）`
+  }
+}
+
+function onDisconnect() {
+  if (!confirm('断开同步？本机数据保留，云端 Gist 不删除。')) return
+  sync.disconnect()
+  syncMsg.value = '已断开'
+}
 
 async function onExport() {
   const n = await exportAll()
@@ -224,6 +306,19 @@ async function onImport(e) {
 .col-lbl { font-size: 12px; color: var(--ink-2); }
 
 .btn-row { display: flex; gap: 12px; margin-top: 14px; }
+
+.sync-input {
+  width: 100%;
+  border: 0;
+  background: var(--pill);
+  border-radius: 14px;
+  padding: 12px 14px;
+  font-size: 15px;
+  color: var(--ink);
+  margin-top: 10px;
+}
+.sync-input:focus { outline: 2px solid #c9bfa8; }
+.wide-btn { margin-top: 12px; }
 .data-btn {
   flex: 1;
   text-align: center;

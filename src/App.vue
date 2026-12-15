@@ -1,5 +1,6 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
+import { useSyncStore } from './store/sync'
 import TodayPage from './pages/TodayPage.vue'
 import GalleryPage from './pages/GalleryPage.vue'
 import MinePage from './pages/MinePage.vue'
@@ -15,6 +16,9 @@ const tabs = [
 ]
 const current = ref('today')
 const currentComp = computed(() => tabs.find(t => t.key === current.value).comp)
+
+// 启动时静默云同步（无网络/无代理不打扰）
+onMounted(() => useSyncStore().autoSync())
 </script>
 
 <template>

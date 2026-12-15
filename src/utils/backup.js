@@ -1,4 +1,4 @@
-// 备份与恢复：全量导出 JSON（图片转 base64 内嵌），iOS 下载到「文件」App
+// 备份与恢复：全量数据打包（图片转 base64 内嵌），导出/恢复/Gist 同步共用
 import { db } from '../db'
 
 function blobToDataUrl(blob) {
@@ -23,8 +23,8 @@ function download(filename, text) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000)
 }
 
-/** 导出：words（含图）+ reviews + logs，wordId 全部换成 term 便于换机恢复 */
-export async function exportAll() {
+/** 打包全量数据：words（含图）+ reviews + logs，wordId 换成 term 便于跨设备还原 */
+export async function buildPayload() {
   const [words, reviews, logs] = await Promise.all([
     db.words.toArray(),
     db.reviews.toArray(),
@@ -32,7 +32,7 @@ export async function exportAll() {
   ])
   const termOf = new Map(words.map((w) => [w.id, w.term]))
 
-  const payload = {
+  return {
     app: 'wordpop',
     version: 1,
     exportedAt: new Date().toISOString(),
@@ -61,24 +61,10 @@ export async function exportAll() {
       isRetest: !!l.isRetest
     }))
   }
-
-  const day = new Date().toISOString().slice(0, 10)
-  download(`wordpop-备份-${day}.json`, JSON.stringify(payload))
-  return payload.words.length
 }
 
-/** 校验并解析备份文件 */
-export async function parseBackup(file) {
-  const text = await file.text()
-  const payload = JSON.parse(text)
-  if (payload?.app !== 'wordpop' || !Array.isArray(payload.words)) {
-    throw new Error('不是有效的 wordpop 备份文件')
-  }
-  return payload
-}
-
-/** 恢复：全量覆盖当前数据 */
-export async function importAll(payload) {
+/** 全量覆盖写入本地数据库 */
+export async function applyPayload(payload) {
   await db.transaction('rw', db.words, db.reviews, db.logs, async () => {
     await Promise.all([db.words.clear(), db.reviews.clear(), db.logs.clear()])
 
@@ -120,4 +106,27 @@ export async function importAll(payload) {
     }
   })
   return payload.words.length
+}
+
+/** 校验并解析备份文件 */
+export async function parseBackup(file) {
+  const text = await file.text()
+  const payload = JSON.parse(text)
+  if (payload?.app !== 'wordpop' || !Array.isArray(payload.words)) {
+    throw new Error('不是有效的 wordpop 备份文件')
+  }
+  return payload
+}
+
+/** 导出备份文件（下载到「文件」App） */
+export async function exportAll() {
+  const payload = await buildPayload()
+  const day = new Date().toISOString().slice(0, 10)
+  download(`wordpop-备份-${day}.json`, JSON.stringify(payload))
+  return payload.words.length
+}
+
+/** 恢复备份文件（全量覆盖） */
+export async function importAll(payload) {
+  return applyPayload(payload)
 }
