@@ -74,7 +74,8 @@
       <template v-if="!sync.enabled">
         <p class="hint">
           通过 GitHub 私有 Gist 在手机/电脑间自动同步。<br />
-          令牌在 github.com/settings/tokens/new 创建（经典令牌，只勾选 gist 权限即可）。
+          令牌在 github.com/settings/tokens/new 创建（经典令牌，只勾选 gist 权限）。<br />
+          <strong>第一台设备</strong>：Gist 编号留空自动创建；<strong>第二台设备：必须填第一台显示的 Gist 编号</strong>（填同一个才能互通）。
         </p>
         <input
           v-model.trim="tokenInput"
@@ -98,7 +99,8 @@
       <template v-else>
         <p class="hint">
           已启用 · {{ sync.busy ? '同步中…' : `上次同步 ${lastSyncText}` }}<br />
-          Gist：{{ sync.gistId }}
+          Gist：<span class="gist-id">{{ sync.gistId }}</span>
+          <button class="copy-btn" @click="copyGistId">复制</button>
         </p>
         <div class="btn-row">
           <button class="data-btn" :disabled="sync.busy" @click="onSyncNow">立即同步</button>
@@ -203,6 +205,15 @@ function onDisconnect() {
   if (!confirm('断开同步？本机数据保留，云端 Gist 不删除。')) return
   sync.disconnect()
   syncMsg.value = '已断开'
+}
+
+async function copyGistId() {
+  try {
+    await navigator.clipboard.writeText(sync.gistId)
+    syncMsg.value = 'Gist 编号已复制'
+  } catch {
+    syncMsg.value = `请手动复制：${sync.gistId}`
+  }
 }
 
 async function onExport() {
@@ -319,6 +330,17 @@ async function onImport(e) {
 }
 .sync-input:focus { outline: 2px solid #c9bfa8; }
 .wide-btn { margin-top: 12px; }
+.gist-id { user-select: all; }
+.copy-btn {
+  border: 0;
+  background: var(--pill);
+  border-radius: 8px;
+  padding: 3px 10px;
+  font-size: 12px;
+  color: var(--ink);
+  cursor: pointer;
+  margin-left: 6px;
+}
 .data-btn {
   flex: 1;
   text-align: center;
